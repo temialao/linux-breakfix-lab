@@ -17,7 +17,7 @@ A small Linux lab for practising infrastructure troubleshooting. Terraform build
 |------|-------|
 | Networking | Wrong DNS resolver |
 | Networking | Security group blocking NFS (port 2049) |
-| Networking | MTU mismatch |
+| Networking | Network latency and packet loss |
 | Storage | Disk full / inode exhaustion |
 | Storage | Stale NFS mount |
 | Storage | iSCSI session dropped |

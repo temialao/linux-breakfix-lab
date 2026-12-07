@@ -7,3 +7,9 @@ crash.log
 __pycache__/
 .venv/
 .DS_Store
+bundles/
+*.tfvars.json
+crash.*.log
+.terraformrc
+terraform.rc
+.pytest_cache/
