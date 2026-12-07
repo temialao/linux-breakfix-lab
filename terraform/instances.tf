@@ -31,13 +31,16 @@ resource "aws_key_pair" "lab" {
 }
 
 resource "aws_instance" "storage" {
-  ami                         = data.aws_ami.ubuntu.id
-  instance_type               = "t3.small"
-  subnet_id                   = aws_subnet.lab.id
-  private_ip                  = "10.20.1.10"
-  vpc_security_group_ids      = [aws_security_group.ssh.id, aws_security_group.storage.id]
-  key_name                    = aws_key_pair.lab.key_name
-  user_data                   = templatefile("${path.module}/cloud-init/storage.yaml.tftpl", { hostname = "storage" })
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = "t3.small"
+  subnet_id              = aws_subnet.lab.id
+  private_ip             = "10.20.1.10"
+  vpc_security_group_ids = [aws_security_group.ssh.id, aws_security_group.storage.id]
+  key_name               = aws_key_pair.lab.key_name
+  user_data = templatefile("${path.module}/cloud-init/storage.yaml.tftpl", {
+    hostname         = "storage"
+    setup_script_b64 = base64encode(file("${path.module}/cloud-init/storage-setup.sh"))
+  })
   user_data_replace_on_change = true
 
   credit_specification {
