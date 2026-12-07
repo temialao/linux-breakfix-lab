@@ -19,3 +19,9 @@ variable "nfs_ingress_enabled" {
   type        = bool
   default     = true
 }
+
+variable "ssh_public_key_path" {
+  description = "Path to the SSH public key used for EC2 access."
+  type        = string
+  default     = "~/.ssh/breakfix-lab.pub"
+}
