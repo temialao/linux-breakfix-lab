@@ -38,8 +38,8 @@ resource "aws_instance" "storage" {
   vpc_security_group_ids = [aws_security_group.ssh.id, aws_security_group.storage.id]
   key_name               = aws_key_pair.lab.key_name
   user_data = templatefile("${path.module}/cloud-init/storage.yaml.tftpl", {
-    hostname         = "storage"
-    setup_script_b64 = base64encode(file("${path.module}/cloud-init/storage-setup.sh"))
+    hostname            = "storage"
+    setup_script_gz_b64 = base64gzip(file("${path.module}/cloud-init/storage-setup.sh"))
   })
   user_data_replace_on_change = true
 
@@ -78,13 +78,17 @@ resource "aws_instance" "storage" {
 resource "aws_instance" "client" {
   for_each = local.clients
 
-  ami                         = data.aws_ami.ubuntu.id
-  instance_type               = "t3.micro"
-  subnet_id                   = aws_subnet.lab.id
-  private_ip                  = each.value
-  vpc_security_group_ids      = [aws_security_group.ssh.id, aws_security_group.client.id]
-  key_name                    = aws_key_pair.lab.key_name
-  user_data                   = templatefile("${path.module}/cloud-init/client.yaml.tftpl", { hostname = each.key })
+  ami                    = data.aws_ami.ubuntu.id
+  instance_type          = "t3.micro"
+  subnet_id              = aws_subnet.lab.id
+  private_ip             = each.value
+  vpc_security_group_ids = [aws_security_group.ssh.id, aws_security_group.client.id]
+  key_name               = aws_key_pair.lab.key_name
+  user_data = templatefile("${path.module}/cloud-init/client.yaml.tftpl", {
+    hostname            = each.key
+    storage_dns         = aws_instance.storage.private_dns
+    setup_script_gz_b64 = base64gzip(file("${path.module}/cloud-init/client-setup.sh"))
+  })
   user_data_replace_on_change = true
 
   credit_specification {

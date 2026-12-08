@@ -15,7 +15,7 @@ $(TF_TARGETS): export TF_VAR_my_ip_cidr = $(MY_IP_CIDR)
 CMD ?=
 ssh: export LAB_SSH_CMD = $(value CMD)
 
-.PHONY: test plan up down ssh
+.PHONY: test plan up down ssh wait
 
 test:
 	@set -euo pipefail; \
@@ -43,7 +43,50 @@ plan:
 up:
 	@set -euo pipefail; \
 	terraform -chdir=$(TF_DIR) init -input=false; \
-	terraform -chdir=$(TF_DIR) apply
+	terraform -chdir=$(TF_DIR) apply; \
+	$(MAKE) wait
+
+wait:
+	@set -euo pipefail; \
+	ips_json="$$(terraform -chdir=$(TF_DIR) output -json public_ips)"; \
+	failed=0; \
+	for host in storage client-1 client-2; do \
+		ip="$$(python3 -c 'import json, sys; ip = json.loads(sys.argv[1]).get(sys.argv[2], ""); print(ip) if ip else sys.exit(f"No public IP found for {sys.argv[2]}")' "$$ips_json" "$$host")"; \
+		echo "Waiting for SSH on $$host ($$ip)..."; \
+		deadline=$$(( $$(date +%s) + 300 )); \
+		ready=0; \
+		while true; do \
+			if ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=5 "ubuntu@$$ip" true 2>/dev/null; then \
+				ready=1; \
+				break; \
+			fi; \
+			if (( $$(date +%s) >= deadline )); then \
+				break; \
+			fi; \
+			sleep 5; \
+		done; \
+		if (( ready == 0 )); then \
+			echo "ERROR: $$host ($$ip) did not answer SSH within 300s" >&2; \
+			failed=1; \
+			continue; \
+		fi; \
+		echo "SSH ready on $$host; waiting for cloud-init..."; \
+		set +e; \
+		ci_out="$$(ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "ubuntu@$$ip" "cloud-init status --wait" 2>&1)"; \
+		ci_rc=$$?; \
+		set -e; \
+		if (( ci_rc == 0 )); then \
+			echo "[$$host] $$ci_out"; \
+		elif (( ci_rc == 2 )); then \
+			echo "[$$host] WARNING: cloud-init finished with recoverable errors (exit 2): $$ci_out"; \
+			ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=10 "ubuntu@$$ip" "cloud-init status --long" || true; \
+		else \
+			echo "[$$host] ERROR: cloud-init failed (exit $$ci_rc): $$ci_out" >&2; \
+			ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=10 "ubuntu@$$ip" "cloud-init status --long" >&2 || true; \
+			failed=1; \
+		fi; \
+	done; \
+	exit "$$failed"
 
 down:
 	@set -euo pipefail; \

@@ -1,3 +1,18 @@
 #cloud-config
 hostname: ${hostname}
 manage_etc_hosts: true
+
+package_update: true
+packages:
+  - nfs-common
+  - open-iscsi
+
+write_files:
+  - path: /usr/local/sbin/client-setup.sh
+    permissions: "0755"
+    owner: root:root
+    encoding: gz+b64
+    content: ${setup_script_gz_b64}
+
+runcmd:
+  - [/usr/local/sbin/client-setup.sh, "${storage_dns}", "${hostname}"]

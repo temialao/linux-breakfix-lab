@@ -149,7 +149,6 @@ done
 
 targetcli /iscsi create "$target_iqn"
 targetcli "/iscsi/${target_iqn}/tpg1" set attribute authentication=0
-targetcli "/iscsi/${target_iqn}/tpg1/portals" create 0.0.0.0 3260
 targetcli "/iscsi/${target_iqn}/tpg1/luns" create /backstores/fileio/client-1 lun=0
 targetcli "/iscsi/${target_iqn}/tpg1/luns" create /backstores/fileio/client-2 lun=1
 
@@ -158,6 +157,8 @@ targetcli "/iscsi/${target_iqn}/tpg1/acls/iqn.2026-12.lab.breakfix:client-1" cre
 
 targetcli "/iscsi/${target_iqn}/tpg1/acls" create iqn.2026-12.lab.breakfix:client-2
 targetcli "/iscsi/${target_iqn}/tpg1/acls/iqn.2026-12.lab.breakfix:client-2" create mapped_lun=0 tpg_lun_or_backstore=/backstores/fileio/client-2
+
+targetcli "/iscsi/${target_iqn}/tpg1/portals" create 0.0.0.0 3260
 
 targetcli saveconfig
 systemctl enable rtslib-fb-targetctl.service

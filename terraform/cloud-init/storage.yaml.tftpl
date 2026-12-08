@@ -11,8 +11,8 @@ write_files:
   - path: /usr/local/sbin/storage-setup.sh
     permissions: "0755"
     owner: root:root
-    encoding: b64
-    content: ${setup_script_b64}
+    encoding: gz+b64
+    content: ${setup_script_gz_b64}
 
 runcmd:
   - [/usr/local/sbin/storage-setup.sh]
