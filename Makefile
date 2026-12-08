@@ -13,10 +13,14 @@ MY_IP_CIDR ?= $(or $(patsubst %,%/32,$(strip $(shell curl -4 -fsS --max-time 10 
 TF_TARGETS := plan up down
 $(TF_TARGETS): export TF_VAR_my_ip_cidr = $(MY_IP_CIDR)
 
+NFS_INGRESS ?= true
+NFS_INGRESS_VALIDATED = $(if $(filter true false,$(strip $(NFS_INGRESS))),$(if $(filter 1,$(words $(NFS_INGRESS))),$(strip $(NFS_INGRESS)),$(error NFS_INGRESS must be true or false (got "$(NFS_INGRESS)"))),$(error NFS_INGRESS must be true or false (got "$(NFS_INGRESS)")))
+plan up: export TF_VAR_nfs_ingress_enabled = $(NFS_INGRESS_VALIDATED)
+
 CMD ?=
 ssh: export LAB_SSH_CMD = $(value CMD)
 
-.PHONY: test plan up down ssh wait health leftovers
+.PHONY: test plan up down ssh wait health leftovers inject revert
 
 test:
 	@set -euo pipefail; \
@@ -149,3 +153,25 @@ leftovers:
 	vpcs="$$(aws ec2 describe-vpcs --region "$$region" --filters Name=tag:Project,Values=linux-breakfix-lab --output json)"; \
 	keys="$$(aws ec2 describe-key-pairs --region "$$region" --filters Name=key-name,Values=linux-breakfix-lab --output json)"; \
 	python3 -c 'import json, sys; region = sys.argv[1]; reservations = json.loads(sys.argv[2]).get("Reservations", []); volumes = json.loads(sys.argv[3]).get("Volumes", []); sgs = json.loads(sys.argv[4]).get("SecurityGroups", []); vpcs = json.loads(sys.argv[5]).get("Vpcs", []); keys = json.loads(sys.argv[6]).get("KeyPairs", []); items = ["instance: %s (%s, %s)" % (i["InstanceId"], i["State"]["Name"], next((t["Value"] for t in i.get("Tags", []) if t.get("Key") == "Name"), "unnamed")) for r in reservations for i in r.get("Instances", [])] + ["volume: %s (%s, %s GiB)" % (v["VolumeId"], v["State"], v["Size"]) for v in volumes] + ["security-group: %s (%s)" % (s["GroupId"], s.get("GroupName", "")) for s in sgs] + ["vpc: %s (%s)" % (v["VpcId"], v.get("CidrBlock", "")) for v in vpcs] + ["key-pair: %s (%s)" % (k["KeyName"], k.get("KeyPairId", "")) for k in keys]; print("No lab resources left") if not items else print("Leftover lab resources in %s:\n%s" % (region, "\n".join("  - " + x for x in items))); sys.exit(0 if not items else 1)' "$$region" "$$instances" "$$volumes" "$$sgs" "$$vpcs" "$$keys"
+
+inject revert:
+	@set -euo pipefail; \
+	action="$@"; \
+	fault="$(FAULT)"; \
+	host="$(HOST)"; \
+	case "$$fault" in \
+		dns-resolver|sg-nfs|net-latency|inode-exhaustion|stale-nfs|iscsi-acl|app-crashloop|clock-drift) ;; \
+		*) echo "Usage: make $$action FAULT=<dns-resolver|sg-nfs|net-latency|inode-exhaustion|stale-nfs|iscsi-acl|app-crashloop|clock-drift> HOST=<storage|client-1|client-2>" >&2; exit 1 ;; \
+	esac; \
+	case "$$host" in \
+		storage|client-1|client-2) ;; \
+		*) echo "Usage: make $$action FAULT=<dns-resolver|sg-nfs|net-latency|inode-exhaustion|stale-nfs|iscsi-acl|app-crashloop|clock-drift> HOST=<storage|client-1|client-2>" >&2; exit 1 ;; \
+	esac; \
+	script="faults/$$fault/$$action.sh"; \
+	if [[ ! -f "$$script" ]]; then \
+		echo "Error: $$script not found. Usage: make $$action FAULT=<id> HOST=<storage|client-1|client-2>" >&2; \
+		exit 1; \
+	fi; \
+	ip="$$(terraform -chdir=$(TF_DIR) output -json public_ips | python3 -c 'import json, sys; ip = json.load(sys.stdin).get(sys.argv[1], ""); print(ip) if ip else sys.exit(f"No public IP found for {sys.argv[1]}")' "$$host")"; \
+	echo "==> $$action $$fault on $$host ($$ip)"; \
+	exec ssh $(SSH_OPTS) "ubuntu@$$ip" 'sudo bash -s' < "$$script"
