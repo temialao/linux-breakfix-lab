@@ -1,0 +1,19 @@
+[Unit]
+Description=Breakfix Lab Heartbeat App
+After=network-online.target remote-fs.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=breakfix
+Group=breakfix
+ExecStart=/usr/bin/python3 -u /usr/local/bin/breakfix-app
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

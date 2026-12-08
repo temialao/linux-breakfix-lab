@@ -13,6 +13,16 @@ write_files:
     owner: root:root
     encoding: gz+b64
     content: ${setup_script_gz_b64}
+  - path: /usr/local/bin/breakfix-app
+    permissions: "0755"
+    owner: root:root
+    encoding: gz+b64
+    content: ${app_script_gz_b64}
+  - path: /etc/systemd/system/breakfix-app.service
+    permissions: "0644"
+    owner: root:root
+    encoding: gz+b64
+    content: ${app_service_gz_b64}
 
 runcmd:
   - [/usr/local/sbin/client-setup.sh, "${storage_dns}", "${hostname}"]

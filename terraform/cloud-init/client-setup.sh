@@ -238,4 +238,10 @@ else
   log "Mounted LABEL=${iscsi_label} (${iscsi_dev}) at /mnt/iscsi"
 fi
 
+# 5. Enable and start breakfix-app after both mounts are in place
+systemctl daemon-reload
+systemctl enable breakfix-app.service
+systemctl restart breakfix-app.service
+log "Enabled and started breakfix-app.service"
+
 log "Client setup complete for ${client_host}"

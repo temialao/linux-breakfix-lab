@@ -88,6 +88,8 @@ resource "aws_instance" "client" {
     hostname            = each.key
     storage_dns         = aws_instance.storage.private_dns
     setup_script_gz_b64 = base64gzip(file("${path.module}/cloud-init/client-setup.sh"))
+    app_script_gz_b64   = base64gzip(file("${path.module}/../app/breakfix_app.py"))
+    app_service_gz_b64  = base64gzip(file("${path.module}/../app/breakfix-app.service"))
   })
   user_data_replace_on_change = true
 

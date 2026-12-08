@@ -1,6 +1,7 @@
 SHELL := /usr/bin/env bash
 
 TF_DIR := terraform
+AWS_REGION ?= eu-west-2
 SSH_KEY ?= ~/.ssh/breakfix-lab
 SSH_KNOWN_HOSTS := ~/.ssh/breakfix-lab_known_hosts
 SSH_OPTS = -i "$(patsubst ~%,$(HOME)%,$(SSH_KEY))" -o "UserKnownHostsFile=$(patsubst ~%,$(HOME)%,$(SSH_KNOWN_HOSTS))" -o StrictHostKeyChecking=accept-new
@@ -15,7 +16,7 @@ $(TF_TARGETS): export TF_VAR_my_ip_cidr = $(MY_IP_CIDR)
 CMD ?=
 ssh: export LAB_SSH_CMD = $(value CMD)
 
-.PHONY: test plan up down ssh wait
+.PHONY: test plan up down ssh wait health leftovers
 
 test:
 	@set -euo pipefail; \
@@ -28,6 +29,12 @@ test:
 		shellcheck "$${scripts[@]}"; \
 	else \
 		echo "No shell scripts found; skipping shellcheck."; \
+	fi; \
+	py_files=(app/*.py); \
+	if (( $${#py_files[@]} > 0 )); then \
+		python3 -m py_compile "$${py_files[@]}"; \
+	else \
+		echo "No Python files in app/*.py; skipping py_compile."; \
 	fi; \
 	if [[ -d triage/tests ]]; then \
 		pytest triage/tests; \
@@ -106,3 +113,37 @@ ssh:
 	else \
 		exec ssh $(SSH_OPTS) "ubuntu@$$ip"; \
 	fi
+
+health:
+	@set -euo pipefail; \
+	ips_json="$$(terraform -chdir=$(TF_DIR) output -json public_ips)"; \
+	failed=0; \
+	for host in client-1 client-2; do \
+		ip="$$(python3 -c 'import json, sys; ip = json.loads(sys.argv[1]).get(sys.argv[2], ""); print(ip) if ip else sys.exit(f"No public IP found for {sys.argv[2]}")' "$$ips_json" "$$host")"; \
+		set +e; \
+		resp="$$(curl -sS --max-time 5 -w '\n%{http_code}' "http://$$ip:8080/health" 2>&1)"; \
+		rc=$$?; \
+		set -e; \
+		if (( rc != 0 )); then \
+			echo "$$host (http://$$ip:8080/health): ERROR (curl exit $$rc): $$resp"; \
+			failed=1; \
+			continue; \
+		fi; \
+		code="$${resp##*$$'\n'}"; \
+		body="$${resp%$$'\n'*}"; \
+		echo "$$host (http://$$ip:8080/health): HTTP $$code $$body"; \
+		if [[ "$$code" != "200" ]]; then \
+			failed=1; \
+		fi; \
+	done; \
+	exit "$$failed"
+
+leftovers:
+	@set -euo pipefail; \
+	region="$(AWS_REGION)"; \
+	instances="$$(aws ec2 describe-instances --region "$$region" --filters Name=tag:Project,Values=linux-breakfix-lab Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped --output json)"; \
+	volumes="$$(aws ec2 describe-volumes --region "$$region" --filters Name=tag:Project,Values=linux-breakfix-lab --output json)"; \
+	sgs="$$(aws ec2 describe-security-groups --region "$$region" --filters Name=tag:Project,Values=linux-breakfix-lab --output json)"; \
+	vpcs="$$(aws ec2 describe-vpcs --region "$$region" --filters Name=tag:Project,Values=linux-breakfix-lab --output json)"; \
+	keys="$$(aws ec2 describe-key-pairs --region "$$region" --filters Name=key-name,Values=linux-breakfix-lab --output json)"; \
+	python3 -c 'import json, sys; region = sys.argv[1]; reservations = json.loads(sys.argv[2]).get("Reservations", []); volumes = json.loads(sys.argv[3]).get("Volumes", []); sgs = json.loads(sys.argv[4]).get("SecurityGroups", []); vpcs = json.loads(sys.argv[5]).get("Vpcs", []); keys = json.loads(sys.argv[6]).get("KeyPairs", []); items = ["instance: %s (%s, %s)" % (i["InstanceId"], i["State"]["Name"], next((t["Value"] for t in i.get("Tags", []) if t.get("Key") == "Name"), "unnamed")) for r in reservations for i in r.get("Instances", [])] + ["volume: %s (%s, %s GiB)" % (v["VolumeId"], v["State"], v["Size"]) for v in volumes] + ["security-group: %s (%s)" % (s["GroupId"], s.get("GroupName", "")) for s in sgs] + ["vpc: %s (%s)" % (v["VpcId"], v.get("CidrBlock", "")) for v in vpcs] + ["key-pair: %s (%s)" % (k["KeyName"], k.get("KeyPairId", "")) for k in keys]; print("No lab resources left") if not items else print("Leftover lab resources in %s:\n%s" % (region, "\n".join("  - " + x for x in items))); sys.exit(0 if not items else 1)' "$$region" "$$instances" "$$volumes" "$$sgs" "$$vpcs" "$$keys"
