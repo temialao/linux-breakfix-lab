@@ -43,8 +43,9 @@ resource "aws_instance" "storage" {
   })
   user_data_replace_on_change = true
 
+  # T3 standard mode gets no launch credits, so cloud-init runs throttled at baseline.
   credit_specification {
-    cpu_credits = "standard"
+    cpu_credits = "unlimited"
   }
 
   metadata_options {
@@ -93,8 +94,9 @@ resource "aws_instance" "client" {
   })
   user_data_replace_on_change = true
 
+  # T3 standard mode gets no launch credits, so cloud-init runs throttled at baseline.
   credit_specification {
-    cpu_credits = "standard"
+    cpu_credits = "unlimited"
   }
 
   metadata_options {

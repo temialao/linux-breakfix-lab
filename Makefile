@@ -62,18 +62,20 @@ wait:
 		echo "Waiting for SSH on $$host ($$ip)..."; \
 		deadline=$$(( $$(date +%s) + 300 )); \
 		ready=0; \
+		last_ssh_err=""; \
 		while true; do \
-			if ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=5 "ubuntu@$$ip" true 2>/dev/null; then \
+			if ssh_err="$$(ssh $(SSH_OPTS) -o BatchMode=yes -o ConnectTimeout=5 "ubuntu@$$ip" true 2>&1)"; then \
 				ready=1; \
 				break; \
 			fi; \
+			last_ssh_err="$$ssh_err"; \
 			if (( $$(date +%s) >= deadline )); then \
 				break; \
 			fi; \
 			sleep 5; \
 		done; \
 		if (( ready == 0 )); then \
-			echo "ERROR: $$host ($$ip) did not answer SSH within 300s" >&2; \
+			echo "ERROR: $$host ($$ip) did not answer SSH within 300s (last ssh error: $${last_ssh_err:-none})" >&2; \
 			failed=1; \
 			continue; \
 		fi; \
